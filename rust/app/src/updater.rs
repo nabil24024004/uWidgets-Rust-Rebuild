@@ -159,7 +159,7 @@ fn build_agent(read_secs: u64) -> ureq::Agent {
         .timeout_connect(Duration::from_secs(6))
         .timeout_read(Duration::from_secs(read_secs))
         .timeout_write(Duration::from_secs(6))
-        .user_agent("uWidgets-rs/1.0.0 (+https://github.com/nabil24024004/uWidgets-Rust-Rebuild)")
+        .user_agent("uWidgets-rs/1.0.1 (+https://github.com/nabil24024004/uWidgets-Rust-Rebuild)")
         .build()
 }
 

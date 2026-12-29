@@ -46,7 +46,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows_core::{Interface, PCWSTR};
 
 const APP_NAME: &str = "uWidgets (Rust Edition)";
-const APP_VERSION: &str = "1.0.0";
+const APP_VERSION: &str = "1.0.1";
 const REPO_URL: &str = "https://github.com/nabil24024004/uWidgets-Rust-Rebuild";
 const CLASS_NAME: &str = "uWidgetsRsSetupWizard";
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -788,7 +788,7 @@ fn paint_wizard(hwnd: HWND) {
             };
             let prim_lbl = match st.phase {
                 WizardPhase::Ready if st.opts.uninstall_mode => "Uninstall",
-                WizardPhase::Ready => "Install v1.0.0",
+                WizardPhase::Ready => "Install v1.0.1",
                 WizardPhase::Done | WizardPhase::Failed => "Finish",
             };
             let prim_col = if st.opts.uninstall_mode && st.phase == WizardPhase::Ready {

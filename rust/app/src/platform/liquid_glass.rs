@@ -432,7 +432,7 @@ pub fn synthesize_liquid_glass_pbgra(
     // Native Win11 Acrylic mode vs Apple SDF Liquid Glass mode
     let is_acrylic = theme.use_native_frame;
     let eff_radius_dip = if is_acrylic { 8.0 } else { radius_dip };
-    let r = (eff_radius_dip * scale).clamp(2.0, max_r);
+    let r = (eff_radius_dip * scale).clamp(2.0_f32.min(max_r), max_r);
     let bx = cx - r;
     let by = cy - r;
 
@@ -440,7 +440,9 @@ pub fn synthesize_liquid_glass_pbgra(
     let bevel_w = if is_acrylic {
         4.0 * scale
     } else {
-        ((r * 0.92).clamp(18.0 * scale, 34.0 * scale) * lg_bevel).clamp(6.0 * scale, max_r * 1.45)
+        let max_bevel = (max_r * 1.45).max(1.0);
+        let min_bevel = (6.0 * scale).min(max_bevel);
+        ((r * 0.92).clamp(18.0 * scale, 34.0 * scale) * lg_bevel).clamp(min_bevel, max_bevel)
     };
     let glassiness = (1.0 - theme.bg_alpha).clamp(0.0, 0.95);
     let refract_px = if is_acrylic {
@@ -742,5 +744,30 @@ impl BackdropManager {
         }
         let guard = self.backdrop.borrow();
         f(guard.as_ref())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::synthesize_liquid_glass_pbgra;
+    use crate::models::{AppSettings, LiquidGlassConfig, resolve_theme};
+
+    #[test]
+    fn liquid_glass_handles_tiny_surfaces_without_panicking() {
+        let mut settings = AppSettings::default();
+        settings.theme.use_native_frame = false;
+        let theme = resolve_theme(
+            &settings.theme,
+            &settings.dimensions,
+            true,
+            (0.2, 0.46, 0.8),
+        );
+        let lg = LiquidGlassConfig::default();
+
+        for (w, h) in [(2, 2), (4, 4), (10, 10)] {
+            let pixels =
+                synthesize_liquid_glass_pbgra(None, 0, 0, w, h, 96.0, 24.0, theme, &lg);
+            assert_eq!(pixels.len(), (w * h * 4) as usize);
+        }
     }
 }

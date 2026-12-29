@@ -34,12 +34,12 @@ fn main() {
         res.set("ProductName", "uWidgets (Rust Edition) Setup");
         res.set(
             "FileDescription",
-            "uWidgets (Rust Edition) v1.0.0 Windows Setup Installer",
+            "uWidgets (Rust Edition) v1.0.1 Windows Setup Installer",
         );
         res.set("CompanyName", "uWidgets-rs");
-        res.set("OriginalFilename", "uWidgets-Rust-v1.0.0-Setup.exe");
-        res.set("FileVersion", "1.0.0.0");
-        res.set("ProductVersion", "1.0.0");
+        res.set("OriginalFilename", "uWidgets-Rust-v1.0.1-Setup.exe");
+        res.set("FileVersion", "1.0.1.0");
+        res.set("ProductVersion", "1.0.1");
         if let Err(err) = res.compile() {
             println!("cargo:warning=winres setup icon embedding failed: {err}");
         }

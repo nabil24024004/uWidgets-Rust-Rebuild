@@ -1,11 +1,15 @@
 param(
-    [string]$Version = "1.0.0",
+    [string]$Version = "1.0.1",
     [switch]$SkipSign
 )
 
 $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $PSScriptRoot
-$AppExe = Join-Path $RepoRoot "rust\app\target\release\uwidgets-rs.exe"
+$AppExe = if ($env:CARGO_TARGET_DIR -and (Test-Path (Join-Path $env:CARGO_TARGET_DIR "release\uwidgets-rs.exe"))) {
+    Join-Path $env:CARGO_TARGET_DIR "release\uwidgets-rs.exe"
+} else {
+    Join-Path $RepoRoot "rust\app\target\release\uwidgets-rs.exe"
+}
 $IconPng = Join-Path $RepoRoot "docs\images\icon.png"
 $ManifestSrc = Join-Path $RepoRoot "msix\AppxManifest.xml"
 $DistDir = Join-Path $RepoRoot "dist"
@@ -38,7 +42,7 @@ New-Item -ItemType Directory -Force -Path $DistDir | Out-Null
 
 # Copy executable and manifest
 Copy-Item $AppExe (Join-Path $StageDir "uwidgets-rs.exe") -Force
-$manifestXml = (Get-Content $ManifestSrc -Raw) -replace 'Version="1\.0\.0\.0"', "Version=`"$Version.0`""
+$manifestXml = (Get-Content $ManifestSrc -Raw) -replace '(\s)Version="\d+\.\d+\.\d+\.\d+"', "`${1}Version=`"$Version.0`""
 Set-Content -Path (Join-Path $StageDir "AppxManifest.xml") -Value $manifestXml -Encoding UTF8
 
 # Generate all required Microsoft Store & MSIX PNG assets from high-res icon.png

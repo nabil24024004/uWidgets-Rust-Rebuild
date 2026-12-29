@@ -19,10 +19,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, GetClientRect, GetSystemMetrics,
-    IDC_ARROW, LoadCursorW, RegisterClassExW, SM_CXSCREEN, SM_CYSCREEN, SW_RESTORE, SW_SHOW,
-    SetForegroundWindow, ShowWindow, WM_CHAR, WM_CLOSE, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SIZE, WNDCLASSEXW, WS_EX_NOREDIRECTIONBITMAP,
-    WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+    IDC_ARROW, IsIconic, LoadCursorW, RegisterClassExW, SIZE_MINIMIZED, SM_CXSCREEN, SM_CYSCREEN,
+    SW_RESTORE, SW_SHOW, SetForegroundWindow, ShowWindow, WM_CHAR, WM_CLOSE, WM_KEYDOWN,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SIZE, WNDCLASSEXW,
+    WS_EX_NOREDIRECTIONBITMAP, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
 };
 use windows_core::PCWSTR;
 
@@ -2855,12 +2855,9 @@ fn paint_settings(st: &mut AppState) {
     sw.scroll_y = sw.scroll_y.clamp(0.0, sw.max_scroll);
 
     // Subtle right-edge scrollbar indicator when page overflows vertically
-    if sw.max_scroll > 1.0 && total_content_h > h {
-        let track_pad = 8.0_f32;
-        let track_h = (h - track_pad * 2.0).max(24.0);
-        let thumb_h = (track_h * (h / total_content_h)).clamp(32.0, track_h);
-        let scroll_frac = (sw.scroll_y / sw.max_scroll).clamp(0.0, 1.0);
-        let thumb_y = track_pad + (track_h - thumb_h) * scroll_frac;
+    if let Some((thumb_y, thumb_h)) =
+        compute_scrollbar_thumb(h, total_content_h, sw.scroll_y, sw.max_scroll)
+    {
         let sb_col = if pal.is_dark {
             rgba(1.0, 1.0, 1.0, 0.22)
         } else {
@@ -2877,6 +2874,34 @@ fn paint_settings(st: &mut AppState) {
     sw.hits = hits;
 
     let _ = sw.surface.end();
+}
+
+fn compute_scrollbar_thumb(
+    viewport_h: f32,
+    total_content_h: f32,
+    scroll_y: f32,
+    max_scroll: f32,
+) -> Option<(f32, f32)> {
+    if !viewport_h.is_finite()
+        || !total_content_h.is_finite()
+        || !scroll_y.is_finite()
+        || !max_scroll.is_finite()
+        || max_scroll <= 1.0
+        || total_content_h <= viewport_h
+        || viewport_h <= 24.0
+    {
+        return None;
+    }
+    let track_pad = 8.0_f32;
+    let track_h = viewport_h - track_pad * 2.0;
+    if track_h <= 0.0 {
+        return None;
+    }
+    let min_thumb = 32.0_f32.min(track_h);
+    let thumb_h = (track_h * (viewport_h / total_content_h)).clamp(min_thumb, track_h);
+    let scroll_frac = (scroll_y / max_scroll).clamp(0.0, 1.0);
+    let thumb_y = track_pad + (track_h - thumb_h) * scroll_frac;
+    Some((thumb_y, thumb_h))
 }
 
 fn update_slider_from_x(
@@ -2988,7 +3013,10 @@ unsafe extern "system" fn wnd_proc(
         WM_PAINT => {
             let mut ps = PAINTSTRUCT::default();
             unsafe { BeginPaint(hwnd, &mut ps) };
-            if let Some(app) = get_global_app() {
+            let minimized = unsafe { IsIconic(hwnd).as_bool() };
+            if !minimized
+                && let Some(app) = get_global_app()
+            {
                 let mut st = app.borrow_mut();
                 paint_settings(&mut st);
             }
@@ -2998,19 +3026,25 @@ unsafe extern "system" fn wnd_proc(
             LRESULT(0)
         }
         WM_SIZE => {
+            if wparam.0 as u32 == SIZE_MINIMIZED {
+                return LRESULT(0);
+            }
+            let mut rc = RECT::default();
+            let (cw, ch, dpi) = unsafe {
+                let _ = GetClientRect(hwnd, &mut rc);
+                (
+                    rc.right - rc.left,
+                    rc.bottom - rc.top,
+                    (GetDpiForWindow(hwnd) as f32).max(96.0),
+                )
+            };
+            if cw <= 0 || ch <= 0 {
+                return LRESULT(0);
+            }
             if let Some(app) = get_global_app() {
                 let mut st = app.borrow_mut();
                 if let Some(sw) = st.settings_win.as_mut() {
-                    let mut rc = RECT::default();
-                    let dpi = unsafe {
-                        let _ = GetClientRect(hwnd, &mut rc);
-                        (GetDpiForWindow(hwnd) as f32).max(96.0)
-                    };
-                    let _ = sw.surface.resize(
-                        (rc.right - rc.left).max(1) as u32,
-                        (rc.bottom - rc.top).max(1) as u32,
-                        dpi,
-                    );
+                    let _ = sw.surface.resize(cw as u32, ch as u32, dpi);
                 }
             }
             unsafe {
@@ -3607,3 +3641,28 @@ unsafe extern "system" fn wnd_proc(
 // Keep unused Theme import warning-free
 #[allow(dead_code)]
 fn _theme_check(_: &Theme) {}
+
+#[cfg(test)]
+mod tests {
+    use super::compute_scrollbar_thumb;
+
+    #[test]
+    fn scrollbar_does_not_panic_when_minimized_or_tiny() {
+        // Reproduces the exact minimize crash where viewport_h <= 1.0 made track_h = 24.0 < 32.0.
+        assert_eq!(compute_scrollbar_thumb(0.0, 900.0, 0.0, 900.0), None);
+        assert_eq!(compute_scrollbar_thumb(1.0, 900.0, 0.0, 899.0), None);
+        assert_eq!(compute_scrollbar_thumb(24.0, 900.0, 0.0, 876.0), None);
+
+        // Short manually resized windows (24 < h < 48) must clamp safely without panicking.
+        let (y, h) = compute_scrollbar_thumb(40.0, 900.0, 400.0, 860.0)
+            .expect("scrollbar visible at h=40");
+        assert!(h > 0.0 && h <= 24.0);
+        assert!(y >= 8.0 && y + h <= 32.0 + 1e-3);
+
+        // Standard window height preserves >= 32px minimum thumb height.
+        let (y, h) = compute_scrollbar_thumb(680.0, 1400.0, 360.0, 720.0)
+            .expect("scrollbar visible at h=680");
+        assert!((32.0..=664.0).contains(&h));
+        assert!(y >= 8.0 && y + h <= 672.0 + 1e-3);
+    }
+}

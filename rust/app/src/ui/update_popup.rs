@@ -12,9 +12,9 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, GetClientRect, GetSystemMetrics,
-    IDC_ARROW, LoadCursorW, RegisterClassExW, SM_CXSCREEN, SM_CYSCREEN, SW_SHOW, ShowWindow,
-    WM_CLOSE, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_SIZE, WNDCLASSEXW, WS_CAPTION,
-    WS_EX_NOREDIRECTIONBITMAP, WS_SYSMENU, WS_VISIBLE,
+    IDC_ARROW, IsIconic, LoadCursorW, RegisterClassExW, SIZE_MINIMIZED, SM_CXSCREEN, SM_CYSCREEN,
+    SW_SHOW, ShowWindow, WM_CLOSE, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_SIZE, WNDCLASSEXW,
+    WS_CAPTION, WS_EX_NOREDIRECTIONBITMAP, WS_SYSMENU, WS_VISIBLE,
 };
 use windows_core::PCWSTR;
 
@@ -159,7 +159,10 @@ unsafe extern "system" fn wnd_proc(
         WM_PAINT => {
             let mut ps = PAINTSTRUCT::default();
             unsafe { BeginPaint(hwnd, &mut ps) };
-            if let Some(app) = get_global_app() {
+            let minimized = unsafe { IsIconic(hwnd).as_bool() };
+            if !minimized
+                && let Some(app) = get_global_app()
+            {
                 let mut st = app.borrow_mut();
                 let theme = st.resolved_theme();
                 let lang = st.settings.region.language.clone();
@@ -311,19 +314,25 @@ unsafe extern "system" fn wnd_proc(
             LRESULT(0)
         }
         WM_SIZE => {
+            if wparam.0 as u32 == SIZE_MINIMIZED {
+                return LRESULT(0);
+            }
+            let mut rc = RECT::default();
+            let (cw, ch, dpi) = unsafe {
+                let _ = GetClientRect(hwnd, &mut rc);
+                (
+                    rc.right - rc.left,
+                    rc.bottom - rc.top,
+                    (GetDpiForWindow(hwnd) as f32).max(96.0),
+                )
+            };
+            if cw <= 0 || ch <= 0 {
+                return LRESULT(0);
+            }
             if let Some(app) = get_global_app() {
                 let mut st = app.borrow_mut();
                 if let Some(up) = st.update_win.as_mut() {
-                    let mut rc = RECT::default();
-                    let dpi = unsafe {
-                        let _ = GetClientRect(hwnd, &mut rc);
-                        (GetDpiForWindow(hwnd) as f32).max(96.0)
-                    };
-                    let _ = up.surface.resize(
-                        (rc.right - rc.left).max(1) as u32,
-                        (rc.bottom - rc.top).max(1) as u32,
-                        dpi,
-                    );
+                    let _ = up.surface.resize(cw as u32, ch as u32, dpi);
                 }
             }
             unsafe {

@@ -13,13 +13,13 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CS_DBLCLKS, CS_HREDRAW, CS_VREDRAW, CreatePopupMenu, CreateWindowExW,
     DefWindowProcW, DestroyMenu, GWLP_USERDATA, GetClientRect, GetCursorPos, GetWindowLongPtrW,
-    GetWindowRect, HWND_BOTTOM, IDC_ARROW, IDC_SIZENWSE, LoadCursorW, MF_POPUP, MF_SEPARATOR,
-    MF_STRING, RegisterClassW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SetCursor, SetWindowLongPtrW, SetWindowPos, ShowWindow, TPM_LEFTALIGN, TPM_RETURNCMD,
-    TPM_RIGHTBUTTON, TPM_TOPALIGN, TrackPopupMenu, WM_CHAR, WM_CONTEXTMENU, WM_KEYDOWN,
-    WM_KILLFOCUS, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT,
-    WM_RBUTTONUP, WM_SETCURSOR, WM_SIZE, WNDCLASSW, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
-    WS_POPUP, WS_VISIBLE,
+    GetWindowRect, HWND_BOTTOM, IDC_ARROW, IDC_SIZENWSE, IsIconic, LoadCursorW, MF_POPUP,
+    MF_SEPARATOR, MF_STRING, RegisterClassW, SIZE_MINIMIZED, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOSIZE, SetCursor, SetWindowLongPtrW, SetWindowPos, ShowWindow, TPM_LEFTALIGN,
+    TPM_RETURNCMD, TPM_RIGHTBUTTON, TPM_TOPALIGN, TrackPopupMenu, WM_CHAR, WM_CONTEXTMENU,
+    WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
+    WM_PAINT, WM_RBUTTONUP, WM_SETCURSOR, WM_SIZE, WNDCLASSW, WS_EX_NOREDIRECTIONBITMAP,
+    WS_EX_TOOLWINDOW, WS_POPUP, WS_VISIBLE,
 };
 use windows_core::PCWSTR;
 
@@ -395,7 +395,9 @@ unsafe extern "system" fn wnd_proc(
         WM_PAINT => {
             let mut ps = PAINTSTRUCT::default();
             unsafe { BeginPaint(hwnd, &mut ps) };
-            if id != 0
+            let minimized = unsafe { IsIconic(hwnd).as_bool() };
+            if !minimized
+                && id != 0
                 && let Some(app) = get_global_app()
             {
                 let mut st = app.borrow_mut();
@@ -498,19 +500,27 @@ unsafe extern "system" fn wnd_proc(
             LRESULT(0)
         }
         WM_SIZE => {
+            if wparam.0 as u32 == SIZE_MINIMIZED {
+                return LRESULT(0);
+            }
+            let mut rc = RECT::default();
+            let (cw, ch, dpi) = unsafe {
+                let _ = GetClientRect(hwnd, &mut rc);
+                (
+                    rc.right - rc.left,
+                    rc.bottom - rc.top,
+                    (GetDpiForWindow(hwnd) as f32).max(96.0),
+                )
+            };
+            if cw <= 0 || ch <= 0 {
+                return LRESULT(0);
+            }
             if id != 0
                 && let Some(app) = get_global_app()
             {
                 let mut st = app.borrow_mut();
                 if let Some(win) = st.widget_windows.get_mut(&id) {
-                    let mut rc = RECT::default();
-                    let dpi = unsafe {
-                        let _ = GetClientRect(hwnd, &mut rc);
-                        (GetDpiForWindow(hwnd) as f32).max(96.0)
-                    };
-                    let cw = (rc.right - rc.left).max(1) as u32;
-                    let ch = (rc.bottom - rc.top).max(1) as u32;
-                    let _ = win.surface.resize(cw, ch, dpi);
+                    let _ = win.surface.resize(cw as u32, ch as u32, dpi);
                 }
             }
             unsafe {

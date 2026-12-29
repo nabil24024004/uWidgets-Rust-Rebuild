@@ -10,7 +10,7 @@
   <Identity
     Name="NeoSparkX.uWidgets"
     Publisher="CN=DFBB08CE-EBCC-4045-96A4-05CEDB00F2BD"
-    Version="1.0.0.0"
+    Version="1.0.1.0"
     ProcessorArchitecture="x64" />
 
   <Properties>
